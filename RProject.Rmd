@@ -1,0 +1,149 @@
+---
+title: "Rproject"
+author: "LM"
+date: "2025-12-01"
+output: html_document
+---
+
+
+```{r}
+library(tidyverse)
+library(readr)
+library(dplyr)
+library(knitr)   
+```
+
+
+##Import Data
+```{r}
+
+amazon <- read_csv("C:/Users/Lavender/Desktop/R Final Project/amazon.csv", show_col_types = FALSE)
+
+```
+
+##Data Exploration
+
+```{r}
+#dimensions
+cat("Dataset dimensions:", nrow(amazon), "rows x", ncol(amazon), "columns\n\n")
+
+#missing values
+missing_summary <- amazon %>%
+  summarise(across(everything(), ~sum(is.na(.)))) %>%
+  pivot_longer(everything(), names_to = "Variable", values_to = "Missing_Count") %>%
+  mutate(Missing_Percentage = round(Missing_Count / nrow(amazon) * 100, 2)) %>%
+  arrange(desc(Missing_Count))
+
+kable(missing_summary, caption = "Missing Values Summary")
+
+
+```
+
+
+##Tidying Data
+
+```{r}
+
+amazon_tidy <- amazon %>%
+  #price columns from text to numbers
+  mutate(
+    actual_price = parse_number(actual_price),
+    discounted_price = parse_number(discounted_price),
+    discount_percentage = parse_number(discount_percentage)
+  ) %>%
+  
+  #remove rows with missing critical values
+  filter(!is.na(rating), !is.na(discounted_price), !is.na(actual_price)) %>%
+  
+  #new variables
+  mutate(
+    # discount
+    discount_amount = actual_price - discounted_price,
+    
+    #discount percentage
+    discount_pct_calc = round((discount_amount / actual_price) * 100, 2),
+    
+    #price categories
+    price_category = case_when(
+      discounted_price < 500 ~ "Budget (< ₹500)",
+      discounted_price < 2000 ~ "Mid-range (₹500-2000)",
+      discounted_price < 5000 ~ "Premium (₹2000-5000)",
+      TRUE ~ "Luxury (> ₹5000)"
+    ),
+    
+    #rating categories
+    rating_category = case_when(
+      rating >= 4.5 ~ "Excellent (4.5-5.0)",
+      rating >= 4.0 ~ "Good (4.0-4.5)",
+      rating >= 3.0 ~ "Average (3.0-4.0)",
+      TRUE ~ "Poor (< 3.0)"
+    ),
+    
+    #review categories
+    review_engagement = case_when(
+      rating_count < 100 ~ "Low",
+      rating_count < 1000 ~ "Medium",
+      rating_count < 5000 ~ "High",
+      TRUE ~ "Very High"
+    ),
+    
+    #clean category names 
+    main_category = str_extract(category, "^[^|]+") %>% str_trim()
+  ) %>%
+  
+  #categorical variables to factors with ordered levels
+  mutate(
+    price_category = factor(price_category, 
+                           levels = c("Budget (< ₹500)", "Mid-range (₹500-2000)", 
+                                    "Premium (₹2000-5000)", "Luxury (> ₹5000)")),
+    rating_category = factor(rating_category,
+                            levels = c("Poor (< 3.0)", "Average (3.0-4.0)", 
+                                     "Good (4.0-4.5)", "Excellent (4.5-5.0)")),
+    review_engagement = factor(review_engagement,
+                              levels = c("Low", "Medium", "High", "Very High"))
+  )
+
+# Display cleaned data structure
+cat("Cleaned dataset dimensions:", nrow(amazon_tidy), "rows x", ncol(amazon_tidy), "columns\n")
+head(amazon_tidy) %>% kable(caption = "Sample of Cleaned Data")
+``` 
+
+#Exploratory Data Analysis
+```{r}
+# Summary by main category
+category_summary <- amazon_tidy %>%
+  group_by(main_category) %>%
+  summarise(
+    n_products = n(),
+    avg_rating = round(mean(rating, na.rm = TRUE), 2),
+    avg_discount_pct = round(mean(discount_pct_calc, na.rm = TRUE), 2),
+    avg_price = round(mean(discounted_price, na.rm = TRUE), 2),
+    total_reviews = sum(rating_count, na.rm = TRUE),
+    avg_reviews_per_product = round(mean(rating_count, na.rm = TRUE), 0)
+  ) %>%
+  arrange(desc(n_products))
+
+kable(category_summary, 
+      caption = "Summary Statistics by Product Category",
+      col.names = c("Category", "Products", "Avg Rating", "Avg Discount %", 
+                   "Avg Price (₹)", "Total Reviews", "Avg Reviews/Product"))
+```
+
+```{r}
+# Summary by price category
+price_summary <- amazon_tidy %>%
+  group_by(price_category) %>%
+  summarise(
+    n_products = n(),
+    avg_rating = round(mean(rating, na.rm = TRUE), 2),
+    avg_discount_pct = round(mean(discount_pct_calc, na.rm = TRUE), 2),
+    median_reviews = median(rating_count, na.rm = TRUE)
+  ) %>%
+  arrange(price_category)
+
+kable(price_summary,
+      caption = "Summary Statistics by Price Category",
+      col.names = c("Price Category", "Products", "Avg Rating", 
+                   "Avg Discount %", "Median Reviews"))
+```
+
